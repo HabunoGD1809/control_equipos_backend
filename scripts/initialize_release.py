@@ -45,6 +45,9 @@ def main():
     from scripts.bootstrap import bootstrap
     from alembic.config import Config
     from alembic import command
+    from alembic.script import ScriptDirectory
+    alembic_config = Config(str(ROOT / 'alembic.ini'))
+    migrations = ScriptDirectory.from_config(alembic_config)
     address = make_url(str(settings.DATABASE_URI))
     assert address.database == args.database and address.host == args.host and address.port == args.port
     if settings.AWS_BUCKET_NAME:
@@ -55,8 +58,7 @@ def main():
     except ValidationError:
         raise RuntimeError('Las credenciales SUPERUSER_* no cumplen las reglas. Corrige .env antes de reiniciar la base.') from None
     assert settings.SUPERUSER_USERNAME == 'admin', 'La entrega solicitada requiere un único usuario admin.'
-    versions = list((ROOT / 'alembic/versions').glob('*.py'))
-    assert len(versions) == 1 and versions[0].name == 'f01d20261014_initial_release.py'
+    assert migrations.get_base() == 'f01d20261014'
     upload_source = Path(settings.UPLOADS_DIRECTORY)
     uploads = upload_source.resolve()
     expected_uploads = expected_uploads.absolute()
@@ -68,7 +70,7 @@ def main():
     with engine.connect() as connection:
         assert connection.scalar(text('SELECT current_database()')) == args.database
         exists = connection.scalar(text("SELECT to_regclass('control_equipos.usuarios') IS NOT NULL"))
-    result = {'database': args.database, 'revision': 'f01d20261014', 'reset_existing': args.reset_existing}
+    result = {'database': args.database, 'revision': migrations.get_current_head(), 'reset_existing': args.reset_existing}
     if exists:
         if not args.reset_existing:
             raise RuntimeError('La base contiene una instalación. El reinicio exige --reset-existing explícito.')
@@ -87,7 +89,7 @@ def main():
             shutil.move(str(uploads), str(destination))
             result['previous_attachments'] = str(destination)
     uploads.mkdir(parents=True, exist_ok=True)
-    command.upgrade(Config(str(ROOT / 'alembic.ini')), 'head')
+    command.upgrade(alembic_config, 'head')
     with SessionLocal() as db:
         user = bootstrap(db, settings.SUPERUSER_USERNAME, str(settings.SUPERUSER_EMAIL), settings.SUPERUSER_PASSWORD)
         assert verify_password(settings.SUPERUSER_PASSWORD, user.hashed_password)

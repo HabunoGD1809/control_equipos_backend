@@ -1,6 +1,6 @@
 # Entrega e instalación desde cero
 
-La instalación inicial utiliza una sola revisión, `f01d20261014_initial_release.py`. Incluye tablas, restricciones, funciones de movimientos y stock, auditoría, particiones, vistas y catálogos esenciales. No contiene personas, equipos, documentos, licencias, contraseñas ni datos DEMO. La cadena anterior se conserva en `backups/migration-history-20261014.zip`; no mezclar una base con la revisión antigua con esta nueva instalación.
+La instalación crea el esquema base con `f01d20261014_initial_release.py` y aplica las revisiones siguientes hasta `head`. El esquema base incluye tablas, restricciones, funciones de movimientos y stock, auditoría, particiones, vistas y catálogos esenciales. No contiene personas, equipos, documentos, licencias, contraseñas ni datos DEMO. La cadena anterior se conserva en `backups/migration-history-20261014.zip`; no mezclar una base con la revisión antigua con esta nueva instalación.
 
 ## Datos iniciales
 

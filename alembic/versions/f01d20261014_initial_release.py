@@ -329,6 +329,7 @@ CREATE FUNCTION control_equipos.busqueda_global(query_term text) RETURNS TABLE(t
 
 CREATE FUNCTION control_equipos.gestionar_particiones_audit_log() RETURNS void
     LANGUAGE plpgsql
+    SET timezone TO 'America/Caracas'
     AS $$
     DECLARE
         v_current_partition_name TEXT;

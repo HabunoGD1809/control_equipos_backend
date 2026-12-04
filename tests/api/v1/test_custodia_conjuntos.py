@@ -42,6 +42,12 @@ async def test_assembly_transfer_and_cancellation(client, auth_token_admin, test
     assert restored["estado_id"] == str(test_estado_disponible.id)
     history = await request("GET", f'/movimientos/?equipo_id={child["id"]}')
     assert any(entry["id"] == movement["id"] for entry in history)
+    filtered = await client.get(
+        base + "/movimientos/", headers=headers,
+        params={"equipo_id": child["id"], "q": destination["nombre"], "limit": 1},
+    )
+    assert filtered.status_code == 200, filtered.text
+    assert [entry["id"] for entry in filtered.json()] == [movement["id"]]
 
 
 async def test_batch_correction_preserves_stock_and_ledger(client, auth_token_admin):

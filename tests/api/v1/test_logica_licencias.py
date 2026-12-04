@@ -29,6 +29,10 @@ async def test_ciclo_completo_asignar_y_liberar_licencia(
     headers = {"Authorization": f"Bearer {auth_token_supervisor}"}
     licencia_id = licencia_office_disponible.id
     usuario_id = test_usuario_regular_fixture.id
+    search = licencia_office_disponible.software_info.nombre
+    page = await client.get(f"{settings.API_V1_STR}/licencias/", headers=headers, params={"q": search, "limit": 1})
+    assert page.status_code == 200, page.text
+    assert [row["id"] for row in page.json()] == [str(licencia_id)]
     
     # 1. Verificar estado inicial (fixture `licencia_office_disponible` se crea con 5)
     lote_inicial = db.get(LicenciaSoftware, licencia_id)
@@ -52,6 +56,16 @@ async def test_ciclo_completo_asignar_y_liberar_licencia(
     assert lote_despues_de_asignar is not None, "El lote no se encontró después de asignar."
     assert lote_despues_de_asignar.cantidad_disponible == 4
 
+    for capacity in (10, 4):
+        updated = await client.put(
+            f"{settings.API_V1_STR}/licencias/{licencia_id}",
+            headers=headers,
+            json={"cantidad_total": capacity},
+        )
+        assert updated.status_code == 200, updated.text
+        assert updated.json()["cantidad_total"] == capacity
+        assert updated.json()["cantidad_disponible"] == capacity - 1
+
     # 3. Liberar (eliminar) la asignación
     response_liberar = await client.delete(
         f"{settings.API_V1_STR}/licencias/asignaciones/{asignacion_creada_id}",
@@ -63,7 +77,7 @@ async def test_ciclo_completo_asignar_y_liberar_licencia(
     db.expire(lote_despues_de_asignar)
     lote_final = db.get(LicenciaSoftware, licencia_id) # CORREGIDO
     assert lote_final is not None, "El lote no se encontró después de liberar."
-    assert lote_final.cantidad_disponible == 5
+    assert lote_final.cantidad_disponible == 4
 
 @pytest.mark.asyncio
 async def test_asignar_licencia_sin_disponibilidad_falla(

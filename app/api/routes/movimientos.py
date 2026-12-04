@@ -100,6 +100,7 @@ def read_movimientos(
     skip: int = Query(0, ge=0),
     limit: int = Query(100, ge=1, le=200),
     equipo_id: Optional[PyUUID] = Query(None, description="Filtrar por ID de equipo"),
+    q: Optional[str] = Query(None, max_length=120, description="Buscar por ubicación de destino"),
     current_user: UsuarioModel = Depends(deps.get_current_active_user),
 ) -> Any:
     """
@@ -107,11 +108,7 @@ def read_movimientos(
     Requiere el permiso: `ver_movimientos`.
     """
     logger.info(f"Usuario '{current_user.nombre_usuario}' listando movimientos.")
-    if equipo_id:
-        logger.debug(f"Filtrando movimientos para equipo ID: {equipo_id}.")
-        return movimiento_service.get_multi_by_equipo(db, equipo_id=equipo_id, skip=skip, limit=limit)
-    logger.debug("Listando todos los movimientos (con paginación).")
-    return movimiento_service.get_multi(db, skip=skip, limit=limit)
+    return movimiento_service.get_multi(db, equipo_id=equipo_id, q=q, skip=skip, limit=limit)
 
 
 @router.get(

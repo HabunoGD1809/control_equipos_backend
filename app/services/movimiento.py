@@ -22,6 +22,7 @@ from app.models.movimiento import Movimiento
 from app.models.equipo import Equipo
 from app.models.estado_equipo import EstadoEquipo
 from app.models.empleado import Empleado
+from app.models.ubicacion import Ubicacion
 from app.core.security import user_has_permissions
 from app.core import permissions as perms
 from app.models.usuario import Usuario
@@ -54,12 +55,19 @@ class MovimientoService(BaseService[Movimiento, MovimientoCreate, MovimientoUpda
         result = db.execute(statement)
         return result.scalar_one_or_none()
 
-    def get_multi(self, db: Session, *, skip: int = 0, limit: int = 100) -> List[Movimiento]:
-        """Obtiene múltiples movimientos con sus relaciones principales cargadas."""
-        statement = select(self.model).order_by(self.model.fecha_hora.desc(), self.model.id.desc()).offset(skip).limit(limit)
-        statement = self._apply_load_options_for_movimiento(statement)
-        result = db.execute(statement)
-        return list(result.scalars().all())
+    def get_multi(
+        self, db: Session, *, skip: int = 0, limit: int = 100,
+        equipo_id: Optional[UUID] = None, q: Optional[str] = None,
+    ) -> List[Movimiento]:
+        statement = select(self.model)
+        if equipo_id:
+            statement = statement.where(
+                (self.model.equipo_id == equipo_id) | self.model.componentes_origen.has_key(str(equipo_id))
+            )
+        if q:
+            statement = statement.where(self.model.ubicacion_destino.has(Ubicacion.nombre.icontains(q, autoescape=True)))
+        statement = statement.order_by(self.model.fecha_hora.desc(), self.model.id.desc()).offset(skip).limit(limit)
+        return list(db.scalars(self._apply_load_options_for_movimiento(statement)).all())
 
     def create_movimiento_via_db_func(
         self,
@@ -316,16 +324,7 @@ class MovimientoService(BaseService[Movimiento, MovimientoCreate, MovimientoUpda
     def get_multi_by_equipo(
         self, db: Session, *, equipo_id: UUID, skip: int = 0, limit: int = 100
     ) -> List[Movimiento]:
-        statement = (
-            select(self.model)
-            .where((self.model.equipo_id == equipo_id) | self.model.componentes_origen.has_key(str(equipo_id)))
-            .order_by(self.model.fecha_hora.desc(), self.model.id.desc())
-            .offset(skip)
-            .limit(limit)
-        )
-        statement = self._apply_load_options_for_movimiento(statement)
-        result = db.execute(statement)
-        return list(result.scalars().all())
+        return self.get_multi(db, equipo_id=equipo_id, skip=skip, limit=limit)
 
 movimiento_service = MovimientoService(Movimiento)
 

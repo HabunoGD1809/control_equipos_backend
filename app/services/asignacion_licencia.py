@@ -7,10 +7,12 @@ from sqlalchemy import select
 from fastapi import HTTPException, status
 
 from app.models.asignacion_licencia import AsignacionLicencia
+from app.models.licencia_software import LicenciaSoftware
 from app.schemas.asignacion_licencia import AsignacionLicenciaCreate, AsignacionLicenciaUpdate
 
 from .base_service import BaseService
 from .licencia_software import licencia_software_service
+from .software_catalogo import software_matches
 from .equipo import equipo_service
 from .usuario import usuario_service
 
@@ -49,7 +51,7 @@ class AsignacionLicenciaService(BaseService[AsignacionLicencia, AsignacionLicenc
              logger.warning("Intento de crear asignación sin un único target (equipo o usuario).")
              raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="La asignación debe ser a un equipo O a un usuario, no ambos o ninguno.")
 
-        licencia = licencia_software_service.get(db, id=obj_in.licencia_id)
+        licencia = licencia_software_service.get_locked(db, id=obj_in.licencia_id)
         if not licencia:
             logger.error(f"Licencia con ID {obj_in.licencia_id} no encontrada al crear asignación.")
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Licencia con ID {obj_in.licencia_id} no encontrada.")
@@ -119,22 +121,20 @@ class AsignacionLicenciaService(BaseService[AsignacionLicencia, AsignacionLicenc
         logger.warning(f"Asignación de licencia ID {id} (para Licencia ID: {deleted_obj.licencia_id}) preparada para ser eliminada.")
         return deleted_obj
 
-    def get_multi_by_licencia(self, db: Session, *, licencia_id: UUID, skip: int = 0, limit: int = 100) -> List[AsignacionLicencia]:
-        logger.debug(f"Listando asignaciones para Licencia ID: {licencia_id} (skip: {skip}, limit: {limit}).")
-        statement = select(self.model).where(self.model.licencia_id == licencia_id).order_by(self.model.fecha_asignacion.desc()).offset(skip).limit(limit)
-        result = db.execute(statement)
-        return list(result.scalars().all())
+    def get_multi(
+        self, db: Session, *, skip: int = 0, limit: int = 100, q: Optional[str] = None,
+        licencia_id: Optional[UUID] = None, equipo_id: Optional[UUID] = None, usuario_id: Optional[UUID] = None,
+    ) -> List[AsignacionLicencia]:
+        statement = select(self.model)
+        order = self.model.id
+        for key, value in (("licencia_id", licencia_id), ("equipo_id", equipo_id), ("usuario_id", usuario_id)):
+            if value:
+                statement = statement.where(getattr(self.model, key) == value)
+                order = self.model.fecha_asignacion.desc()
+                break
+        if q:
+            statement = statement.where(self.model.licencia.has(LicenciaSoftware.software_info.has(software_matches(q))))
+        return list(db.scalars(statement.order_by(order, self.model.id).offset(skip).limit(limit)).all())
 
-    def get_multi_by_equipo(self, db: Session, *, equipo_id: UUID, skip: int = 0, limit: int = 100) -> List[AsignacionLicencia]:
-        logger.debug(f"Listando asignaciones para Equipo ID: {equipo_id} (skip: {skip}, limit: {limit}).")
-        statement = select(self.model).where(self.model.equipo_id == equipo_id).order_by(self.model.fecha_asignacion.desc()).offset(skip).limit(limit)
-        result = db.execute(statement)
-        return list(result.scalars().all())
-
-    def get_multi_by_usuario(self, db: Session, *, usuario_id: UUID, skip: int = 0, limit: int = 100) -> List[AsignacionLicencia]:
-        logger.debug(f"Listando asignaciones para Usuario ID: {usuario_id} (skip: {skip}, limit: {limit}).")
-        statement = select(self.model).where(self.model.usuario_id == usuario_id).order_by(self.model.fecha_asignacion.desc()).offset(skip).limit(limit)
-        result = db.execute(statement)
-        return list(result.scalars().all())
 
 asignacion_licencia_service = AsignacionLicenciaService(AsignacionLicencia)

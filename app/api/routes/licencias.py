@@ -79,11 +79,13 @@ def read_software_catalogo(
     db: Session = Depends(deps.get_db),
     skip: int = Query(0, ge=0),
     limit: int = Query(100, ge=1, le=200),
+    q: Optional[str] = Query(None, max_length=120),
+    include_inactive: bool = Query(True),
     current_user: UsuarioModel = Depends(deps.get_current_active_user),
 ) -> Any:
     """Obtiene la lista de software definido en el catálogo."""
     logger.info(f"Usuario '{current_user.nombre_usuario}' listando catálogo de software.")
-    return software_catalogo_service.get_multi(db, skip=skip, limit=limit)
+    return software_catalogo_service.get_multi(db, skip=skip, limit=limit, q=q, include_inactive=include_inactive)
 
 @router.get("/catalogo/{catalogo_id}",
             response_model=SoftwareCatalogo,
@@ -226,16 +228,14 @@ def read_licencias(
     limit: int = Query(100, ge=1, le=200),
     software_catalogo_id: Optional[PyUUID] = Query(None, description="Filtrar por ID de software del catálogo"),
     expiring_days: Optional[int] = Query(None, ge=0, description="Mostrar licencias que expiran en los próximos N días"),
+    q: Optional[str] = Query(None, max_length=120),
     current_user: UsuarioModel = Depends(deps.get_current_active_user),
 ) -> Any:
     """Obtiene una lista de licencias adquiridas, con filtros opcionales."""
     logger.info(f"Usuario '{current_user.nombre_usuario}' listando licencias.")
-    if expiring_days is not None:
-        licencias = licencia_software_service.get_expiring_soon(db, days_ahead=expiring_days, skip=skip, limit=limit)
-    elif software_catalogo_id:
-        licencias = licencia_software_service.get_multi_by_software(db, software_catalogo_id=software_catalogo_id, skip=skip, limit=limit)
-    else:
-        licencias = licencia_software_service.get_multi(db, skip=skip, limit=limit)
+    licencias = licencia_software_service.get_multi(
+        db, skip=skip, limit=limit, q=q, software_catalogo_id=software_catalogo_id, days_ahead=expiring_days,
+    )
     return [license_for_reader(license, current_user) for license in licencias]
 
 # ==============================================================================
@@ -300,19 +300,14 @@ def read_asignaciones(
     licencia_id: Optional[PyUUID] = Query(None, description="Filtrar por ID de licencia"),
     equipo_id: Optional[PyUUID] = Query(None, description="Filtrar por ID de equipo"),
     usuario_id: Optional[PyUUID] = Query(None, description="Filtrar por ID de usuario"),
+    q: Optional[str] = Query(None, max_length=120),
     current_user: UsuarioModel = Depends(deps.get_current_active_user),
 ) -> Any:
     """Obtiene una lista de asignaciones de licencias, con filtros opcionales."""
     logger.info(f"Usuario '{current_user.nombre_usuario}' listando asignaciones de licencias.")
-    if licencia_id:
-        asignaciones = asignacion_licencia_service.get_multi_by_licencia(db, licencia_id=licencia_id, skip=skip, limit=limit)
-    elif equipo_id:
-        asignaciones = asignacion_licencia_service.get_multi_by_equipo(db, equipo_id=equipo_id, skip=skip, limit=limit)
-    elif usuario_id:
-        asignaciones = asignacion_licencia_service.get_multi_by_usuario(db, usuario_id=usuario_id, skip=skip, limit=limit)
-    else:
-        asignaciones = asignacion_licencia_service.get_multi(db, skip=skip, limit=limit)
-    return asignaciones
+    return asignacion_licencia_service.get_multi(
+        db, skip=skip, limit=limit, q=q, licencia_id=licencia_id, equipo_id=equipo_id, usuario_id=usuario_id,
+    )
 
 @router.get("/asignaciones/{asignacion_id}",
             response_model=AsignacionLicencia,
@@ -429,7 +424,7 @@ def update_licencia(
     current_user: UsuarioModel = Depends(deps.get_current_active_user),
 ) -> Any:
     """Actualiza la información de una licencia adquirida."""
-    logger.info(f"Usuario '{current_user.nombre_usuario}' actualizando licencia ID: {licencia_id} con datos {licencia_in.model_dump(exclude_unset=True)}")
+    logger.info("Usuario %s actualizando licencia %s; campos: %s", current_user.nombre_usuario, licencia_id, sorted(licencia_in.model_fields_set))
     db_licencia = licencia_software_service.get_or_404(db, id=licencia_id)
     try:
         updated_licencia = licencia_software_service.update(db=db, db_obj=db_licencia, obj_in=licencia_in)

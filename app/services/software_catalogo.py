@@ -2,7 +2,7 @@ import logging
 from typing import Optional, Union, Dict, Any
 
 from sqlalchemy.orm import Session
-from sqlalchemy import select
+from sqlalchemy import func, or_, select
 from fastapi import HTTPException, status
 
 from app.models.software_catalogo import SoftwareCatalogo
@@ -12,12 +12,31 @@ from .base_service import BaseService
 
 logger = logging.getLogger(__name__)
 
+
+def software_matches(query: str):
+    return or_(
+        func.concat(SoftwareCatalogo.nombre, " ", SoftwareCatalogo.version).icontains(query, autoescape=True),
+        func.concat(SoftwareCatalogo.nombre, " v", SoftwareCatalogo.version).icontains(query, autoescape=True),
+    )
+
+
 class SoftwareCatalogoService(BaseService[SoftwareCatalogo, SoftwareCatalogoCreate, SoftwareCatalogoUpdate]):
     """
     Servicio para gestionar el Catálogo de Software.
     Las operaciones CUD (Create, Update, Delete) heredadas o propias
     NO realizan commit. El commit debe ser manejado en la capa de la ruta.
     """
+
+    def get_multi(
+        self, db: Session, *, skip: int = 0, limit: int = 100,
+        q: Optional[str] = None, include_inactive: bool = True,
+    ) -> list[SoftwareCatalogo]:
+        statement = select(self.model)
+        if q:
+            statement = statement.where(self.model.nombre.icontains(q, autoescape=True))
+        if not include_inactive:
+            statement = statement.where(self.model.is_active.is_(True))
+        return list(db.scalars(statement.order_by(self.model.id).offset(skip).limit(limit)).all())
 
     def get_by_name_and_version(
         self, db: Session, *, name: str, version: Optional[str] = None

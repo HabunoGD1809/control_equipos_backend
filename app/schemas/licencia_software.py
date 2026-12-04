@@ -48,6 +48,7 @@ class LicenciaSoftwareCreate(LicenciaSoftwareBase):
 
 # --- Schema para Actualización ---
 class LicenciaSoftwareUpdate(BaseModel):
+    cantidad_total: Optional[int] = Field(None, gt=0)
     clave_producto: Optional[str] = None
     fecha_adquisicion: Optional[date] = None
     fecha_expiracion: Optional[date] = None

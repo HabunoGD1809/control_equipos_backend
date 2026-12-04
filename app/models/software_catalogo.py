@@ -2,7 +2,7 @@ import datetime
 import uuid
 from typing import TYPE_CHECKING, List, Optional
 
-from sqlalchemy import Column, ForeignKey, String, Text, DateTime, func, UniqueConstraint
+from sqlalchemy import Boolean, Column, ForeignKey, String, Text, DateTime, func, UniqueConstraint
 from sqlalchemy.orm import relationship, Mapped, mapped_column
 from sqlalchemy.dialects.postgresql import UUID
 
@@ -32,6 +32,7 @@ class SoftwareCatalogo(Base):
     marca_rel: Mapped[Optional["Marca"]] = relationship("Marca", back_populates="software", lazy="selectin")
     tipo_licencia: Mapped[str] = mapped_column(String(50))
     metrica_licenciamiento: Mapped[str] = mapped_column(String(50))
+    is_active: Mapped[bool] = mapped_column(Boolean, server_default="true")
     created_at: Mapped[datetime.datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime.datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
 

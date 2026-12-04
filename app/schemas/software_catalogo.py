@@ -48,6 +48,7 @@ class SoftwareCatalogoUpdate(BaseModel):
 # Schema Interno DB
 # ===============================================================
 class SoftwareCatalogoInDBBase(SoftwareCatalogoBase):
+    is_active: bool = True
     """Schema que refleja el modelo completo de la BD, incluyendo metadatos."""
     id: uuid.UUID
     created_at: datetime

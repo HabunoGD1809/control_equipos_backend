@@ -98,7 +98,7 @@ def read_reservas(
     if estado: statement = statement.where(ReservaModel.estado == estado)
     if start_date: statement = statement.where(ReservaModel.fecha_hora_fin >= start_date)
     if end_date: statement = statement.where(ReservaModel.fecha_hora_inicio <= end_date)
-    return list(db.scalars(statement.order_by(ReservaModel.fecha_hora_inicio.desc()).offset(skip).limit(limit)))
+    return list(db.scalars(statement.order_by(ReservaModel.fecha_hora_inicio.desc(), ReservaModel.id.desc()).offset(skip).limit(limit)))
 
 @router.get("/{reserva_id}",
             response_model=ReservaEquipo,
@@ -129,7 +129,7 @@ def update_reserva(
     - Un usuario con permiso `aprobar_reservas` puede editar cualquier reserva.
     """
     logger.info(f"Usuario '{current_user.nombre_usuario}' intentando actualizar reserva ID: {reserva_id}")
-    db_reserva = reserva_equipo_service.get_or_404(db, id=reserva_id)
+    db_reserva = reserva_equipo_service.get_locked(db, id=reserva_id)
 
     is_owner = db_reserva.usuario_solicitante_id == current_user.id
     can_manage_all = deps.user_has_permissions(current_user, {perms.PERM_APROBAR_RESERVAS})
@@ -173,7 +173,7 @@ def update_reserva_estado(
 ) -> Any:
     """Permite a un gestor cambiar el estado de una reserva (Confirmada, Rechazada, etc.)."""
     logger.info(f"Gestor '{current_user.nombre_usuario}' cambiando estado de reserva ID {reserva_id} a '{estado_in.estado}'.")
-    db_reserva = reserva_equipo_service.get_or_404(db, id=reserva_id)
+    db_reserva = reserva_equipo_service.get_locked(db, id=reserva_id)
     try:
         updated_reserva = reserva_equipo_service.update_estado(db=db, db_obj=db_reserva, estado_in=estado_in, current_user=current_user)
         db.commit()
@@ -198,7 +198,7 @@ def cancel_reserva_propia(
 ) -> Any:
     """Cancela una reserva propia que esté en un estado cancelable."""
     logger.info(f"Usuario '{current_user.nombre_usuario}' intentando cancelar su reserva ID: {reserva_id}.")
-    db_reserva = reserva_equipo_service.get_or_404(db, id=reserva_id)
+    db_reserva = reserva_equipo_service.get_locked(db, id=reserva_id)
 
     if db_reserva.usuario_solicitante_id != current_user.id:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="No puede cancelar una reserva que no es suya.")
@@ -237,7 +237,7 @@ def check_in_out_reserva(
     Registra la recogida (check-in) o devolución (check-out) de un equipo.
     El solicitante o un gestor pueden realizar la acción.
     """
-    db_reserva = reserva_equipo_service.get_or_404(db, id=reserva_id)
+    db_reserva = reserva_equipo_service.get_locked(db, id=reserva_id)
     
     is_owner = db_reserva.usuario_solicitante_id == current_user.id
     is_admin = deps.user_has_permissions(current_user, [perms.PERM_APROBAR_RESERVAS])
@@ -273,8 +273,6 @@ def delete_reserva(
 ) -> Any:
     """Elimina permanentemente una reserva (solo para limpieza de datos)."""
     logger.warning(f"Admin '{current_user.nombre_usuario}' intentando ELIMINAR permanentemente reserva ID: {reserva_id}")
-    reserva_equipo_service.get_or_404(db, id=reserva_id)
-    
     reserva_equipo_service.remove(db=db, id=reserva_id)
     db.commit()
     return {"msg": f"Reserva ID {reserva_id} eliminada permanentemente."}

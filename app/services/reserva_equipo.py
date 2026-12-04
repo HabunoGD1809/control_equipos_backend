@@ -39,6 +39,13 @@ class ReservaEquipoService(BaseService[ReservaEquipo, ReservaEquipoCreate, Reser
     Servicio para gestionar las Reservas de Equipos.
     """
 
+    def get_locked(self, db: Session, id: UUID) -> ReservaEquipo:
+        lock_topology(db)
+        db.execute(select(ReservaEquipo.id).where(ReservaEquipo.id == id).with_for_update())
+        reserva = self.get_or_404(db, id=id)
+        db.refresh(reserva)
+        return reserva
+
     def create_with_user(self, db: Session, *, obj_in: ReservaEquipoCreate, current_user: Usuario) -> ReservaEquipo:
         """
         Crea una nueva reserva, validando equipo, disponibilidad de horario
@@ -181,9 +188,6 @@ class ReservaEquipoService(BaseService[ReservaEquipo, ReservaEquipoCreate, Reser
         return db_obj
 
     def check_in_out(self, db: Session, *, db_obj: ReservaEquipo, check_data: ReservaEquipoCheckInOut, current_user: Usuario) -> ReservaEquipo:
-        lock_topology(db)
-        db.execute(select(ReservaEquipo.id).where(ReservaEquipo.id == db_obj.id).with_for_update())
-        db.refresh(db_obj)
         equipo = db.scalar(select(Equipo).where(Equipo.id == db_obj.equipo_id).with_for_update(of=Equipo))
         now = datetime.now(timezone.utc)
         if check_data.check_out_time:
@@ -220,7 +224,7 @@ class ReservaEquipoService(BaseService[ReservaEquipo, ReservaEquipoCreate, Reser
         return db_obj
 
     def remove(self, db: Session, *, id):
-        reservation = self.get_or_404(db, id=id)
+        reservation = self.get_locked(db, id=id)
         if reservation.check_out_time or reservation.check_in_time:
             raise HTTPException(409, "Las reservas con entregas o devoluciones se conservan como historial de custodia.")
         return super().remove(db, id=id)

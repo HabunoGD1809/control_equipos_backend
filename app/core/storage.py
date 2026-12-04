@@ -8,6 +8,7 @@ from typing import Optional
 import uuid
 from pathlib import Path
 from fastapi import UploadFile, HTTPException, status
+from sqlalchemy import text
 import aiofiles
 import aiofiles.os
 
@@ -23,6 +24,11 @@ UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
 
 AVATARS_DIR = UPLOAD_DIR / "avatars"
 AVATARS_DIR.mkdir(parents=True, exist_ok=True)
+
+
+def lock_uploads(db, *, exclusive=False):
+    lock = "pg_advisory_xact_lock" if exclusive else "pg_advisory_xact_lock_shared"
+    db.execute(text(f"SELECT {lock}(hashtext('control_equipos.uploads'))"))
 
 ALLOWED_MIME_TYPES = {
     "application/pdf",

@@ -10,7 +10,7 @@ from datetime import datetime, timezone
 
 from app.worker import celery_app
 from app.db.session import SessionLocal
-from app.core.storage import UPLOAD_DIR
+from app.core.storage import UPLOAD_DIR, lock_uploads
 from app.core.config import settings
 from app.models.notificacion import Notificacion
 from app.models.reporte import Reporte
@@ -31,14 +31,13 @@ def task_cleanup_report(report_id_str: str, filepath: str):
         path = Path(filepath)
         if path.resolve().parent != (UPLOAD_DIR / "reportes").resolve():
             raise ValueError("Ruta de reporte inválida")
-        if path.exists():
-            path.unlink()
-            
         reporte = db.query(Reporte).filter(Reporte.id == report_id_str).first()
         if reporte:
             reporte.estado = "expirado"
             db.commit()
-            logger.info(f"🗑️ Reporte expirado y eliminado: {filepath}")
+        lock_uploads(db)
+        path.unlink(missing_ok=True)
+        logger.info("Archivo de reporte expirado eliminado: %s", filepath)
     except Exception as e:
         db.rollback()
         logger.error(f"Error limpiando reporte {report_id_str}: {e}")
@@ -103,6 +102,7 @@ def _generate_report(report_id_str: str, report_type: str, filters: Dict[str, An
         if report_type == "inventario":
             period = f"Existencias al cierre del {fecha_fin_str}"
         # 5. Escribir Archivo Físico
+        lock_uploads(db)
         if formato == "csv":
             generar_csv(report_path, datos)
         elif formato == "pdf":

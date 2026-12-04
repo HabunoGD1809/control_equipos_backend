@@ -3,12 +3,14 @@ import uuid
 from pathlib import Path
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 from fastapi.responses import FileResponse
+from starlette.concurrency import run_in_threadpool
 from PIL import Image, UnidentifiedImageError
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 from sqlalchemy import select, func
 from app.api import deps
 from app.core.config import settings
+from app.core.storage import lock_uploads
 from app.models.empresa import Empresa
 from app.schemas.empresa import EmpresaPublica, EmpresaRead, EmpresaUpdate
 
@@ -79,9 +81,10 @@ async def subir_logo(file: UploadFile = File(...), db: Session = Depends(deps.ge
     LOGO_DIR.mkdir(parents=True, exist_ok=True)
     filename = f"{uuid.uuid4()}.png"
     path = LOGO_DIR / filename
-    image.save(path, "PNG")
     old_path = None
     try:
+        await run_in_threadpool(lock_uploads, db)
+        image.save(path, "PNG")
         db.execute(insert(Empresa).values(id=1, nombre="ControlEquipos").on_conflict_do_nothing(index_elements=[Empresa.id]))
         empresa = db.scalar(select(Empresa).where(Empresa.id == 1).with_for_update())
         old_path = empresa.logo_path
@@ -90,9 +93,11 @@ async def subir_logo(file: UploadFile = File(...), db: Session = Depends(deps.ge
         db.commit()
     except Exception:
         db.rollback()
+        await run_in_threadpool(lock_uploads, db)
         path.unlink(missing_ok=True)
         raise
     if old_path and (LOGO_DIR / old_path).resolve().parent == LOGO_DIR:
+        await run_in_threadpool(lock_uploads, db)
         (LOGO_DIR / old_path).unlink(missing_ok=True)
     db.expire_all()
     return serialize(get_empresa(db))
@@ -106,5 +111,6 @@ def eliminar_logo(db: Session = Depends(deps.get_db)):
         empresa.logo_path = None
         db.commit()
         if old_path and (LOGO_DIR / old_path).resolve().parent == LOGO_DIR:
+            lock_uploads(db)
             (LOGO_DIR / old_path).unlink(missing_ok=True)
     return serialize(empresa)

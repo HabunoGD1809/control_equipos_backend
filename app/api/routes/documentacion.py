@@ -5,6 +5,7 @@ from uuid import UUID as PyUUID
 
 from fastapi import APIRouter, Depends, HTTPException, status, Query, File, UploadFile, Form, Request
 from fastapi.responses import FileResponse
+from starlette.concurrency import run_in_threadpool
 from sqlalchemy.orm import Session
 from sqlalchemy.exc import IntegrityError
 
@@ -19,7 +20,7 @@ from app.schemas.documentacion import (
 from app.schemas.common import Msg
 from app.services.documentacion import documentacion_service
 from app.models.usuario import Usuario as UsuarioModel
-from app.core.storage import save_upload_file, delete_uploaded_file, UPLOAD_DIR
+from app.core.storage import save_upload_file, delete_uploaded_file, lock_uploads, UPLOAD_DIR
 from app.core.config import settings
 
 logger = logging.getLogger(__name__)
@@ -71,6 +72,7 @@ async def create_documentacion_with_upload(
     destination_path_for_log = None
     
     try:
+        await run_in_threadpool(lock_uploads, db)
         saved_file_info = await save_upload_file(upload_file=file)
         
         file_path_relative = str(saved_file_info.get("file_path", ""))
@@ -97,16 +99,13 @@ async def create_documentacion_with_upload(
 
         documento = documentacion_service.create(db=db, obj_in=doc_in_internal)
         db.commit()
-        db.refresh(documento)
-
-        logger.info(f"Registro de documentación ID {documento.id} para archivo '{documento.nombre_archivo}' creado exitosamente.")
-        return documento
 
     except HTTPException as http_exc:
         logger.error(f"Error HTTP ({http_exc.status_code}) al procesar subida de documento: {http_exc.detail}")
         if saved_file_info and saved_file_info.get("file_path"):
             path = str(saved_file_info['file_path'])
             logger.warning(f"Intentando revertir guardado de archivo '{destination_path_for_log or path}' debido a error HTTP.")
+            await run_in_threadpool(lock_uploads, db)
             await delete_uploaded_file(path)
         raise http_exc
         
@@ -116,6 +115,7 @@ async def create_documentacion_with_upload(
         if saved_file_info and saved_file_info.get("file_path"):
             path = str(saved_file_info['file_path'])
             logger.warning(f"Intentando revertir guardado de archivo '{destination_path_for_log or path}' debido a error de integridad en DB.")
+            await run_in_threadpool(lock_uploads, db)
             await delete_uploaded_file(path)
         raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail="Error de base de datos al crear el registro de documentación.")
         
@@ -126,8 +126,12 @@ async def create_documentacion_with_upload(
             path = str(saved_file_info['file_path'])
             path_to_log_delete = str(destination_path_for_log or path)
             logger.warning(f"Intentando revertir guardado de archivo '{path_to_log_delete}' debido a error inesperado.")
+            await run_in_threadpool(lock_uploads, db)
             await delete_uploaded_file(path)
         raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail="Error interno del servidor al procesar la subida del documento.")
+
+    db.refresh(documento)
+    return documento
 
 
 @router.get(
@@ -274,6 +278,7 @@ async def delete_documentacion(
         if file_path_relative:
             file_delete_attempted = True
             try:
+                await run_in_threadpool(lock_uploads, db)
                 await delete_uploaded_file(file_path_relative)
                 logger.info(f"Archivo físico '{file_path_relative}' eliminado correctamente para doc ID {doc_id}.")
                 file_actually_deleted = True

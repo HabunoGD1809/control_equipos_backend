@@ -8,6 +8,8 @@ import zipfile
 from datetime import datetime, timezone
 from pathlib import Path
 from app.core.config import settings
+from app.core.storage import lock_uploads
+from app.db.session import engine
 
 ROOT = Path(__file__).resolve().parents[2]
 BACKUP_DIR = ROOT / "backups"
@@ -24,6 +26,12 @@ def postgres_tool(name):
 
 
 def create_system_backup():
+    with engine.begin() as connection:
+        lock_uploads(connection, exclusive=True)
+        return _archive_system_backup()
+
+
+def _archive_system_backup():
     BACKUP_DIR.mkdir(parents=True, exist_ok=True)
     identifier = uuid.uuid4().hex
     temporary = BACKUP_DIR / f".temporary_backup_{identifier}"

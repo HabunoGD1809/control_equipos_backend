@@ -6,6 +6,7 @@ from uuid import UUID as PyUUID, uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, status, Query, UploadFile, File
 from fastapi.responses import FileResponse, Response
+from starlette.concurrency import run_in_threadpool
 from app.core.config import settings
 from sqlalchemy.orm import Session
 from sqlalchemy.exc import IntegrityError
@@ -15,7 +16,7 @@ from app.schemas import Usuario, UsuarioCreate, UsuarioUpdate, Msg
 from app.services.usuario import usuario_service
 from app.models import Usuario as UsuarioModel
 from app.core import permissions as perms
-from app.core.storage import upload_avatar, read_cloud_avatar
+from app.core.storage import upload_avatar, read_cloud_avatar, lock_uploads
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -166,6 +167,7 @@ async def update_avatar_me(
 
     try:
         # 2. Subir al Cloud Storage
+        await run_in_threadpool(lock_uploads, db)
         base_url = await upload_avatar(file, str(current_user.id))
 
         # 3. Burlar la caché del navegador/App
